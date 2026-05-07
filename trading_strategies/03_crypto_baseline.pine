@@ -1,0 +1,56 @@
+//@version=5
+strategy("Crypto Volatility Breakout [Base]", overlay=true, initial_capital=10000, default_qty_type=strategy.cash, default_qty_value=100, margin_long=100, margin_short=100, process_orders_on_close=true)
+
+// --- Requirements ---
+// Win rate ideal: 70-75% (Crypto is noisier, hard to hit 80% without strict filters)
+// RR: 1:1
+// Risk fix: $100 per trade
+// Fără look-ahead/repaint (process_orders_on_close=true)
+// Timeframe recomandat: 1H
+// Simboluri: BTCUSD, ETHUSD
+
+// --- Inputs ---
+risk_usd = input.float(100.0, title="Risk per Trade (USD)", group="Risk Management")
+rr_ratio = input.float(1.0, title="Risk/Reward Ratio", group="Risk Management")
+
+// Strategy parameters
+donchian_len = input.int(20, "Donchian Length", group="Strategy")
+atr_filter_len = input.int(14, "ATR Filter Length", group="Strategy")
+atr_multiplier_filter = input.float(1.2, "ATR Volatility Filter Mult", group="Strategy")
+
+// ATR for Stop Loss sizing
+sl_atr_len = input.int(14, "SL ATR Length", group="Risk Management")
+sl_atr_mult = input.float(2.0, "ATR Multiplier SL", group="Risk Management")
+
+// --- Calculations ---
+upper_band = ta.highest(high, donchian_len)[1] // 1 bar offset to prevent lookahead
+lower_band = ta.lowest(low, donchian_len)[1]
+atr_val = ta.atr(atr_filter_len)
+atr_ma = ta.sma(atr_val, 50)
+sl_atr_val = ta.atr(sl_atr_len)
+
+// --- Conditions ---
+// Volatility condition: current ATR is higher than historical average ATR (market is moving)
+volatility_ok = atr_val > atr_ma * atr_multiplier_filter
+
+long_cond = ta.crossover(close, upper_band) and volatility_ok
+short_cond = ta.crossunder(close, lower_band) and volatility_ok
+
+// --- Position Sizing ---
+// Risking fixed USD amount
+sl_dist = sl_atr_val * sl_atr_mult
+sl_dist := sl_dist == 0 ? syminfo.mintick : sl_dist
+qty = risk_usd / sl_dist
+
+// --- Execution ---
+if long_cond and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, qty=qty)
+    strategy.exit("Exit Long", "Long", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+if short_cond and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, qty=qty)
+    strategy.exit("Exit Short", "Short", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+// Plotting
+plot(upper_band, color=color.blue, title="Upper Donchian")
+plot(lower_band, color=color.blue, title="Lower Donchian")

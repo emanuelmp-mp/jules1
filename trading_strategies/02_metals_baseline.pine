@@ -1,0 +1,63 @@
+//@version=5
+strategy("Metals Trend Pullback [Base]", overlay=true, initial_capital=10000, default_qty_type=strategy.cash, default_qty_value=100, margin_long=100, margin_short=100, process_orders_on_close=true)
+
+// --- Requirements ---
+// Win rate ideal: ~75%
+// RR: ~1:1
+// Risk fix: $100 per trade
+// Fără look-ahead/repaint (process_orders_on_close=true)
+// Timeframe recomandat: 1H - 4H
+// Simboluri: XAUUSD, XAGUSD
+
+// --- Inputs ---
+risk_usd = input.float(100.0, title="Risk per Trade (USD)", group="Risk Management")
+rr_ratio = input.float(1.2, title="Risk/Reward Ratio", group="Risk Management")
+
+// Strategy parameters
+ema_fast_len = input.int(20, "EMA Fast", group="Strategy")
+ema_slow_len = input.int(50, "EMA Slow", group="Strategy")
+macd_fast = input.int(12, "MACD Fast", group="Strategy")
+macd_slow = input.int(26, "MACD Slow", group="Strategy")
+macd_sig = input.int(9, "MACD Signal", group="Strategy")
+
+// ATR for Stop Loss sizing
+atr_len = input.int(14, "ATR Length", group="Risk Management")
+atr_mult = input.float(1.5, "ATR Multiplier SL", group="Risk Management")
+
+// --- Calculations ---
+ema_fast = ta.ema(close, ema_fast_len)
+ema_slow = ta.ema(close, ema_slow_len)
+[macd_line, signal_line, _] = ta.macd(close, macd_fast, macd_slow, macd_sig)
+atr_val = ta.atr(atr_len)
+
+// --- Conditions ---
+// Trend alignment
+uptrend = ema_fast > ema_slow and close > ema_slow
+downtrend = ema_fast < ema_slow and close < ema_slow
+
+// Pullback detected via MACD crossing signal line in direction of trend
+long_pullback = ta.crossover(macd_line, signal_line) and macd_line < 0
+short_pullback = ta.crossunder(macd_line, signal_line) and macd_line > 0
+
+long_cond = uptrend and long_pullback
+short_cond = downtrend and short_pullback
+
+// --- Position Sizing ---
+// Risking fixed USD amount
+sl_dist = atr_val * atr_mult
+// Avoid divide by zero
+sl_dist := sl_dist == 0 ? syminfo.mintick : sl_dist
+qty = risk_usd / sl_dist
+
+// --- Execution ---
+if long_cond and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, qty=qty)
+    strategy.exit("Exit Long", "Long", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+if short_cond and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, qty=qty)
+    strategy.exit("Exit Short", "Short", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+// Plotting
+plot(ema_fast, color=color.green, title="EMA Fast")
+plot(ema_slow, color=color.red, title="EMA Slow")

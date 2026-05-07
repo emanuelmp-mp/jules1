@@ -1,0 +1,54 @@
+//@version=5
+strategy("Indices Mean Reversion [Base]", overlay=true, initial_capital=10000, default_qty_type=strategy.cash, default_qty_value=100, margin_long=100, margin_short=100, process_orders_on_close=true)
+
+// --- Requirements ---
+// Win rate ideal: 75-80%
+// RR: ~1:1
+// Risk fix: $100 per trade
+// Fără look-ahead/repaint (process_orders_on_close=true)
+// Timeframe recomandat: 1H
+// Simboluri: SP500 (ES), NASDAQ (NQ), US30 (YM)
+
+// --- Inputs ---
+risk_usd = input.float(100.0, title="Risk per Trade (USD)", group="Risk Management")
+rr_ratio = input.float(1.0, title="Risk/Reward Ratio", group="Risk Management")
+
+// Strategy parameters
+rsi_len = input.int(2, "RSI Length", group="Strategy")
+rsi_os = input.int(10, "RSI Oversold", group="Strategy")
+rsi_ob = input.int(90, "RSI Overbought", group="Strategy")
+ema_len = input.int(200, "Trend EMA", group="Strategy")
+
+// ATR for Stop Loss sizing
+atr_len = input.int(14, "ATR Length", group="Risk Management")
+atr_mult = input.float(2.0, "ATR Multiplier SL", group="Risk Management")
+
+// --- Calculations ---
+rsi_val = ta.rsi(close, rsi_len)
+ema_val = ta.ema(close, ema_len)
+atr_val = ta.atr(atr_len)
+
+// --- Conditions ---
+// Long only when above 200 EMA (Long-term uptrend, very true for Indices)
+uptrend = close > ema_val
+downtrend = close < ema_val
+
+long_cond = uptrend and rsi_val < rsi_os
+short_cond = downtrend and rsi_val > rsi_ob
+
+// --- Position Sizing ---
+// Risking fixed USD amount
+sl_dist = atr_val * atr_mult
+qty = risk_usd / sl_dist
+
+// --- Execution ---
+if long_cond and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, qty=qty)
+    strategy.exit("Exit Long", "Long", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+if short_cond and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, qty=qty)
+    strategy.exit("Exit Short", "Short", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+// Plotting
+plot(ema_val, color=color.blue, title="200 EMA")

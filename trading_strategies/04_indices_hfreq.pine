@@ -1,0 +1,61 @@
+//@version=5
+strategy("Indices Session Scalp [High-Freq]", overlay=true, initial_capital=10000, default_qty_type=strategy.cash, default_qty_value=100, margin_long=100, margin_short=100, process_orders_on_close=true)
+
+// --- Requirements ---
+// Win rate ideal: ~75%
+// RR: ~1:1
+// Risk fix: $100 per trade
+// Frequency: > 150 trades/year
+// Timeframe recomandat: 5m - 15m
+// Simboluri: SP500, NASDAQ, US30
+
+// --- Inputs ---
+risk_usd = input.float(100.0, title="Risk per Trade (USD)", group="Risk Management")
+rr_ratio = input.float(1.0, title="Risk/Reward Ratio", group="Risk Management")
+
+// Session Settings (New York Open for Indices is high volatility)
+session_time = input.session("0930-1130", "NY Session", group="Session")
+in_session = time(timeframe.period, session_time + ":America/New_York")
+
+// Strategy parameters
+ema_trend = input.int(50, "Trend EMA", group="Strategy")
+rsi_len = input.int(5, "RSI Scalp Length", group="Strategy")
+rsi_os = input.int(30, "RSI Oversold", group="Strategy")
+rsi_ob = input.int(70, "RSI Overbought", group="Strategy")
+
+// ATR for Stop Loss sizing
+atr_len = input.int(14, "ATR Length", group="Risk Management")
+atr_mult = input.float(1.5, "ATR Multiplier SL", group="Risk Management")
+
+// --- Calculations ---
+ema_val = ta.ema(close, ema_trend)
+rsi_val = ta.rsi(close, rsi_len)
+atr_val = ta.atr(atr_len)
+
+// --- Conditions ---
+// Trend alignment
+uptrend = close > ema_val
+downtrend = close < ema_val
+
+// Mean reversion entries inside trend during session
+long_cond = in_session and uptrend and rsi_val < rsi_os
+short_cond = in_session and downtrend and rsi_val > rsi_ob
+
+// --- Position Sizing ---
+// Risking fixed USD amount
+sl_dist = atr_val * atr_mult
+sl_dist := sl_dist == 0 ? syminfo.mintick : sl_dist
+qty = risk_usd / sl_dist
+
+// --- Execution ---
+if long_cond and strategy.position_size == 0
+    strategy.entry("Long", strategy.long, qty=qty)
+    strategy.exit("Exit Long", "Long", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+if short_cond and strategy.position_size == 0
+    strategy.entry("Short", strategy.short, qty=qty)
+    strategy.exit("Exit Short", "Short", loss=sl_dist / syminfo.mintick, profit=(sl_dist * rr_ratio) / syminfo.mintick)
+
+// Plotting
+plot(ema_val, color=color.orange, title="Trend EMA")
+bgcolor(in_session ? color.new(color.blue, 90) : na, title="Session Background")
